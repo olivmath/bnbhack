@@ -201,10 +201,13 @@ deploy_token() {
     log_info "Executing forge script..."
 
     # Run forge script and capture output
-    OUTPUT=$(forge script "$PROJECT_DIR/script/DeployAirdropToken.s.sol:DeployAirdropToken" \
-        --rpc-url "$RPC_URL" \
-        --broadcast \
-        --account "$ACCOUNT" 2>&1)
+    FORGE_FLAGS="--rpc-url \"$RPC_URL\" --broadcast --account \"$ACCOUNT\""
+    if [ -n "$KEYSTORE_PASSWORD_FILE" ]; then
+        FORGE_FLAGS="$FORGE_FLAGS --password-file \"$KEYSTORE_PASSWORD_FILE\""
+    elif [ -n "$KEYSTORE_PASSWORD" ]; then
+        FORGE_FLAGS="$FORGE_FLAGS --password \"$KEYSTORE_PASSWORD\""
+    fi
+    OUTPUT=$(eval forge script "$PROJECT_DIR/script/DeployAirdropToken.s.sol:DeployAirdropToken" $FORGE_FLAGS 2>&1)
 
     if echo "$OUTPUT" | grep -q "error\|Error\|failed"; then
         log_error "Token deployment failed"
@@ -212,8 +215,15 @@ deploy_token() {
         exit 1
     fi
 
-    # Extract token address (simplified - adjust based on actual output)
-    TOKEN_ADDRESS=$(echo "$OUTPUT" | grep -oP '0x[a-fA-F0-9]{40}' | head -1)
+    LATEST_JSON=$(ls -t "$PROJECT_DIR/broadcast/DeployAirdropToken.s.sol"/*/run-latest.json 2>/dev/null | head -1)
+    if [ -n "$LATEST_JSON" ] && command -v jq &> /dev/null; then
+        TOKEN_ADDRESS=$(jq -r '.transactions[]? | select(.contractAddress!=null) | .contractAddress' "$LATEST_JSON" | head -1)
+        if [ -z "$TOKEN_ADDRESS" ] || [ "$TOKEN_ADDRESS" = "null" ]; then
+            TOKEN_ADDRESS=$(jq -r '.receipts[]? | .contractAddress' "$LATEST_JSON" | head -1)
+        fi
+    else
+        TOKEN_ADDRESS=$(echo "$OUTPUT" | grep -Eo '0x[0-9a-fA-F]{40}' | head -1)
+    fi
 
     if [ -z "$TOKEN_ADDRESS" ]; then
         log_error "Could not extract token address"
@@ -235,10 +245,13 @@ deploy_distributor() {
 
     log_info "Executing forge script..."
 
-    OUTPUT=$(forge script "$PROJECT_DIR/script/Deploy.s.sol:DeployTokenDistributor" \
-        --rpc-url "$RPC_URL" \
-        --broadcast \
-        --account "$ACCOUNT" 2>&1)
+    FORGE_FLAGS="--rpc-url \"$RPC_URL\" --broadcast --account \"$ACCOUNT\""
+    if [ -n "$KEYSTORE_PASSWORD_FILE" ]; then
+        FORGE_FLAGS="$FORGE_FLAGS --password-file \"$KEYSTORE_PASSWORD_FILE\""
+    elif [ -n "$KEYSTORE_PASSWORD" ]; then
+        FORGE_FLAGS="$FORGE_FLAGS --password \"$KEYSTORE_PASSWORD\""
+    fi
+    OUTPUT=$(eval forge script "$PROJECT_DIR/script/Deploy.s.sol:DeployTokenDistributor" $FORGE_FLAGS 2>&1)
 
     if echo "$OUTPUT" | grep -q "error\|Error\|failed"; then
         log_error "Distributor deployment failed"
@@ -246,7 +259,15 @@ deploy_distributor() {
         exit 1
     fi
 
-    DISTRIBUTOR_ADDRESS=$(echo "$OUTPUT" | grep -oP '0x[a-fA-F0-9]{40}' | tail -1)
+    LATEST_JSON=$(ls -t "$PROJECT_DIR/broadcast/Deploy.s.sol"/*/run-latest.json 2>/dev/null | head -1)
+    if [ -n "$LATEST_JSON" ] && command -v jq &> /dev/null; then
+        DISTRIBUTOR_ADDRESS=$(jq -r '.transactions[]? | select(.contractName=="TokenDistributor" and .contractAddress!=null) | .contractAddress' "$LATEST_JSON" | head -1)
+        if [ -z "$DISTRIBUTOR_ADDRESS" ] || [ "$DISTRIBUTOR_ADDRESS" = "null" ]; then
+            DISTRIBUTOR_ADDRESS=$(jq -r '.receipts[]? | .contractAddress' "$LATEST_JSON" | tail -1)
+        fi
+    else
+        DISTRIBUTOR_ADDRESS=$(echo "$OUTPUT" | grep -Eo '0x[0-9a-fA-F]{40}' | tail -1)
+    fi
 
     if [ -z "$DISTRIBUTOR_ADDRESS" ]; then
         log_error "Could not extract distributor address"
@@ -269,13 +290,13 @@ approve_tokens() {
 
     log_info "Approving $amount_wei wei ($total_amount DROPit)..."
 
-    APPROVE_OUTPUT=$(cast send \
-        --rpc-url "$RPC_URL" \
-        --account "$ACCOUNT" \
-        "$TOKEN_ADDRESS" \
-        "approve(address,uint256)" \
-        "$DISTRIBUTOR_ADDRESS" \
-        "$amount_wei" 2>&1)
+    CAST_FLAGS="--rpc-url \"$RPC_URL\" --account \"$ACCOUNT\""
+    if [ -n "$KEYSTORE_PASSWORD_FILE" ]; then
+        CAST_FLAGS="$CAST_FLAGS --password-file \"$KEYSTORE_PASSWORD_FILE\""
+    elif [ -n "$KEYSTORE_PASSWORD" ]; then
+        CAST_FLAGS="$CAST_FLAGS --password \"$KEYSTORE_PASSWORD\""
+    fi
+    APPROVE_OUTPUT=$(eval cast send $CAST_FLAGS "$TOKEN_ADDRESS" "approve(address,uint256)" "$DISTRIBUTOR_ADDRESS" "$amount_wei" 2>&1)
 
     if echo "$APPROVE_OUTPUT" | grep -q "error\|Error\|failed"; then
         log_error "Approval failed"
@@ -354,14 +375,13 @@ distribute_tokens() {
     recipients_str="${recipients_str}]"
 
     # Execute distribution
-    local dist_output=$(cast send \
-        --rpc-url "$RPC_URL" \
-        --account "$ACCOUNT" \
-        "$DISTRIBUTOR_ADDRESS" \
-        "distribute(address,address[],uint256)" \
-        "$TOKEN_ADDRESS" \
-        "$recipients_str" \
-        "$amount_per_wallet" 2>&1)
+    CAST_FLAGS="--rpc-url \"$RPC_URL\" --account \"$ACCOUNT\""
+    if [ -n "$KEYSTORE_PASSWORD_FILE" ]; then
+        CAST_FLAGS="$CAST_FLAGS --password-file \"$KEYSTORE_PASSWORD_FILE\""
+    elif [ -n "$KEYSTORE_PASSWORD" ]; then
+        CAST_FLAGS="$CAST_FLAGS --password \"$KEYSTORE_PASSWORD\""
+    fi
+    local dist_output=$(eval cast send $CAST_FLAGS "$DISTRIBUTOR_ADDRESS" "distribute(address,address[],uint256)" "$TOKEN_ADDRESS" "$recipients_str" "$amount_per_wallet" 2>&1)
 
     if echo "$dist_output" | grep -q "error\|Error\|failed"; then
         log_error "Distribution failed"
