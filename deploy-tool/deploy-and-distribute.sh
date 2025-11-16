@@ -151,11 +151,24 @@ check_prerequisites() {
     fi
     log_success "Account configured: $ACCOUNT"
 
-    # Check RPC URL
-    if [ -z "$RPC_URL" ]; then
-        log_error "RPC_URL environment variable not set"
+    # Select working RPC URL
+    local selected_url=""
+    local candidates=()
+    candidates+=("$RPC_URL")
+    if declare -p RPC_URL_FALLBACKS >/dev/null 2>&1; then
+        candidates+=("${RPC_URL_FALLBACKS[@]}")
+    fi
+    for url in "${candidates[@]}"; do
+        if [ -n "$url" ] && cast block-number --rpc-url "$url" >/dev/null 2>&1; then
+            selected_url="$url"
+            break
+        fi
+    done
+    if [ -z "$selected_url" ]; then
+        log_error "No working RPC URL found"
         exit 1
     fi
+    RPC_URL="$selected_url"
     log_success "RPC URL configured: ${RPC_URL:0:30}..."
 }
 
@@ -509,8 +522,8 @@ main() {
     START_TIME=$(date +%s)
 
     # Execute steps
-    check_prerequisites
     source_config
+    check_prerequisites
     deploy_token
     deploy_distributor
     approve_tokens
