@@ -50,6 +50,7 @@ RESULTS_FILE="$SCRIPT_DIR/results-$(date +%Y%m%d-%H%M%S).json"
 NETWORK="local"
 DRY_RUN=false
 VERBOSE=false
+ACCOUNT="bnb"
 
 # ============================================================================
 # FUNCTIONS
@@ -143,12 +144,12 @@ check_prerequisites() {
     WALLET_COUNT=$(wc -l < "$WALLETS_FILE")
     log_success "Wallets file found ($WALLET_COUNT wallets)"
 
-    # Check private key
-    if [ -z "$PRIVATE_KEY" ]; then
-        log_error "PRIVATE_KEY environment variable not set"
+    # Check signing account in cast
+    if ! cast wallet list | grep -q "\b$ACCOUNT\b"; then
+        log_error "Account '$ACCOUNT' not found in cast"
         exit 1
     fi
-    log_success "Private key loaded"
+    log_success "Account configured: $ACCOUNT"
 
     # Check RPC URL
     if [ -z "$RPC_URL" ]; then
@@ -190,7 +191,7 @@ deploy_token() {
     OUTPUT=$(forge script "$PROJECT_DIR/script/DeployAirdropToken.s.sol:DeployAirdropToken" \
         --rpc-url "$RPC_URL" \
         --broadcast \
-        --private-key "$PRIVATE_KEY" 2>&1)
+        --account "$ACCOUNT" 2>&1)
 
     if echo "$OUTPUT" | grep -q "error\|Error\|failed"; then
         log_error "Token deployment failed"
@@ -224,7 +225,7 @@ deploy_distributor() {
     OUTPUT=$(forge script "$PROJECT_DIR/script/Deploy.s.sol:DeployTokenDistributor" \
         --rpc-url "$RPC_URL" \
         --broadcast \
-        --private-key "$PRIVATE_KEY" 2>&1)
+        --account "$ACCOUNT" 2>&1)
 
     if echo "$OUTPUT" | grep -q "error\|Error\|failed"; then
         log_error "Distributor deployment failed"
@@ -257,7 +258,7 @@ approve_tokens() {
 
     APPROVE_OUTPUT=$(cast send \
         --rpc-url "$RPC_URL" \
-        --private-key "$PRIVATE_KEY" \
+        --account "$ACCOUNT" \
         "$TOKEN_ADDRESS" \
         "approve(address,uint256)" \
         "$DISTRIBUTOR_ADDRESS" \
@@ -342,7 +343,7 @@ distribute_tokens() {
     # Execute distribution
     local dist_output=$(cast send \
         --rpc-url "$RPC_URL" \
-        --private-key "$PRIVATE_KEY" \
+        --account "$ACCOUNT" \
         "$DISTRIBUTOR_ADDRESS" \
         "distribute(address,address[],uint256)" \
         "$TOKEN_ADDRESS" \
@@ -450,17 +451,17 @@ ${WHITE}Options:${NC}
   --help                 Show this help message
 
 ${WHITE}Environment Variables:${NC}
-  PRIVATE_KEY            Your private key (required)
   RPC_URL                RPC endpoint URL (required)
+
+Signing Account:
+  Uses cast/forge account: $ACCOUNT
 
 ${WHITE}Examples:${NC}
   # Deploy on local Anvil network
-  export PRIVATE_KEY=0x...
   export RPC_URL=http://localhost:8545
   $0
 
   # Dry run on testnet
-  export PRIVATE_KEY=0x...
   export RPC_URL=https://data-seed-prebsc-1-s1.binance.org:8545
   $0 --network testnet --dry-run
 
