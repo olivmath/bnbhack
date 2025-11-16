@@ -185,6 +185,14 @@ source_config() {
         log_info "Total wallets: $WALLET_COUNT"
         total_amount=$(echo "$AMOUNT_PER_WALLET * $WALLET_COUNT" | bc)
         log_info "Total to distribute: $total_amount DROPit"
+
+        if [ -n "$GAS_PRICE" ]; then
+            if command -v cast >/dev/null 2>&1; then
+                GAS_PRICE_WEI=$(cast to-wei "$GAS_PRICE" gwei)
+            else
+                GAS_PRICE_WEI=""
+            fi
+        fi
     fi
 }
 
@@ -202,6 +210,9 @@ deploy_token() {
 
     # Run forge script and capture output
     FORGE_FLAGS="--rpc-url \"$RPC_URL\" --broadcast --account \"$ACCOUNT\""
+    if [ -n "$GAS_PRICE_WEI" ]; then
+        FORGE_FLAGS="$FORGE_FLAGS --gas-price \"$GAS_PRICE_WEI\" --legacy"
+    fi
     if [ -n "$KEYSTORE_PASSWORD_FILE" ]; then
         FORGE_FLAGS="$FORGE_FLAGS --password-file \"$KEYSTORE_PASSWORD_FILE\""
     elif [ -n "$KEYSTORE_PASSWORD" ]; then
@@ -209,10 +220,12 @@ deploy_token() {
     fi
     OUTPUT=$(eval forge script "$PROJECT_DIR/script/DeployAirdropToken.s.sol:DeployAirdropToken" $FORGE_FLAGS 2>&1)
 
-    if echo "$OUTPUT" | grep -q "error\|Error\|failed"; then
+    if echo "$OUTPUT" | grep -qi "already known"; then
+        log_warning "Node reports transaction already known; attempting to read address from broadcast"
+    elif echo "$OUTPUT" | grep -qi "error\|failed"; then
         log_error "Token deployment failed"
         echo "$OUTPUT"
-        exit 1
+        # continue to try extracting from broadcast before exiting
     fi
 
     LATEST_JSON=$(ls -t "$PROJECT_DIR/broadcast/DeployAirdropToken.s.sol"/*/run-latest.json 2>/dev/null | head -1)
@@ -246,6 +259,9 @@ deploy_distributor() {
     log_info "Executing forge script..."
 
     FORGE_FLAGS="--rpc-url \"$RPC_URL\" --broadcast --account \"$ACCOUNT\""
+    if [ -n "$GAS_PRICE_WEI" ]; then
+        FORGE_FLAGS="$FORGE_FLAGS --gas-price \"$GAS_PRICE_WEI\" --legacy"
+    fi
     if [ -n "$KEYSTORE_PASSWORD_FILE" ]; then
         FORGE_FLAGS="$FORGE_FLAGS --password-file \"$KEYSTORE_PASSWORD_FILE\""
     elif [ -n "$KEYSTORE_PASSWORD" ]; then
@@ -253,10 +269,12 @@ deploy_distributor() {
     fi
     OUTPUT=$(eval forge script "$PROJECT_DIR/script/Deploy.s.sol:DeployTokenDistributor" $FORGE_FLAGS 2>&1)
 
-    if echo "$OUTPUT" | grep -q "error\|Error\|failed"; then
+    if echo "$OUTPUT" | grep -qi "already known"; then
+        log_warning "Node reports transaction already known; attempting to read address from broadcast"
+    elif echo "$OUTPUT" | grep -qi "error\|failed"; then
         log_error "Distributor deployment failed"
         echo "$OUTPUT"
-        exit 1
+        # continue to try extracting from broadcast before exiting
     fi
 
     LATEST_JSON=$(ls -t "$PROJECT_DIR/broadcast/Deploy.s.sol"/*/run-latest.json 2>/dev/null | head -1)
@@ -291,6 +309,9 @@ approve_tokens() {
     log_info "Approving $amount_wei wei ($total_amount DROPit)..."
 
     CAST_FLAGS="--rpc-url \"$RPC_URL\" --account \"$ACCOUNT\""
+    if [ -n "$GAS_PRICE_WEI" ]; then
+        CAST_FLAGS="$CAST_FLAGS --gas-price \"$GAS_PRICE_WEI\" --legacy"
+    fi
     if [ -n "$KEYSTORE_PASSWORD_FILE" ]; then
         CAST_FLAGS="$CAST_FLAGS --password-file \"$KEYSTORE_PASSWORD_FILE\""
     elif [ -n "$KEYSTORE_PASSWORD" ]; then
@@ -376,6 +397,9 @@ distribute_tokens() {
 
     # Execute distribution
     CAST_FLAGS="--rpc-url \"$RPC_URL\" --account \"$ACCOUNT\""
+    if [ -n "$GAS_PRICE_WEI" ]; then
+        CAST_FLAGS="$CAST_FLAGS --gas-price \"$GAS_PRICE_WEI\" --legacy"
+    fi
     if [ -n "$KEYSTORE_PASSWORD_FILE" ]; then
         CAST_FLAGS="$CAST_FLAGS --password-file \"$KEYSTORE_PASSWORD_FILE\""
     elif [ -n "$KEYSTORE_PASSWORD" ]; then
